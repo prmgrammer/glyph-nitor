@@ -1,8 +1,4 @@
-import { addFaultTarget } from './faults.js';
-import { stepFor } from './flash.js';
-import { prefersReducedMotion, watchReducedMotion } from './motion.js';
-import { now, retain, schedule, unschedule } from './scheduler.js';
-import { watchVisibility } from './visibility.js';
+import { createSign } from './sign.js';
 
 export interface NeonTextOptions {
   /** Glow colour of the tube. Default `#FF3EA5`. */
@@ -69,11 +65,6 @@ interface Letter {
   pos: number;
 }
 
-interface Knock {
-  at: number;
-  steps: number;
-}
-
 /**
  * Turn the text of `el` into a neon sign.
  *
@@ -129,180 +120,47 @@ export function neonText(el: HTMLElement, options: NeonTextOptions = {}): NeonTe
   });
   el.append(label, art);
 
-  // State. Times are on this instance's clock, which stops while off-screen.
-  let reduce = prefersReducedMotion();
-  let visible = true;
-  let destroyed = false;
-  let step = stepFor(el);
-  let igniteAt: number | null = null;
-  let starts: number[] = [];
-  let pending = false;
-  let lastChange = -Infinity;
-  let pausedAt: number | null = null;
-  let pausedTotal = 0;
-  let settle: (() => void) | null = null;
-  let igniting: Promise<void> | null = null;
-  const knocks = new Map<number, Knock>();
-  const shown: boolean[] = letters.map(() => true);
-
-  const time = (): number => (pausedAt ?? now()) - pausedTotal;
-
   const paint = (i: number, lit: boolean): void => {
     const letter = letters[i];
     if (!letter) return;
-    shown[i] = lit;
     letter.el.style.color = lit ? litColor : offColor;
     letter.el.style.textShadow = lit ? glow : 'none';
   };
-  letters.forEach((_, i) => paint(i, true));
 
-  const litAt = (i: number, t: number): boolean => {
-    if (igniteAt !== null) {
-      const k = Math.floor((t - igniteAt) / step) - (starts[i] ?? 0);
-      if (k < 0) return false;
-      if (k < IGNITE_PATTERN.length) return IGNITE_PATTERN[(k + i) % IGNITE_PATTERN.length] === 1;
-    }
-    const knock = knocks.get(i);
-    if (knock) {
-      const k = Math.floor((t - knock.at) / step);
-      if (k < knock.steps) return (k + i) % 3 !== 0;
-    }
-    return true;
-  };
+  const sign = createSign({
+    host: el,
+    count: letters.length,
+    paint,
+    pattern: IGNITE_PATTERN,
+    startMs: (i) => delay + (letters[i]?.pos ?? 0) * stagger,
+    offset: (i) => i,
+    faults: options.faults !== false,
+    faultMs: FAULT_MS,
+  });
 
-  const finishIgnite = (): void => {
-    igniteAt = null;
-    const done = settle;
-    settle = null;
-    igniting = null;
-    done?.();
-  };
-
-  const busy = (): boolean => igniteAt !== null || knocks.size > 0 || pending;
-
-  /** One frame: work out which letters should be lit and paint any changes. */
-  const frame = (): boolean => {
-    if (destroyed) return false;
-    const t = time();
-    const next = letters.map((_, i) => litAt(i, t));
-    const changed = next.some((lit, i) => lit !== shown[i]);
-    // Flash guard: hold any change that would come too soon after the last one.
-    pending = changed && t - lastChange < step;
-    if (changed && !pending) {
-      next.forEach((lit, i) => {
-        if (lit !== shown[i]) paint(i, lit);
-      });
-      lastChange = t;
-    }
-    if (igniteAt !== null) {
-      const last = Math.max(0, ...starts) + IGNITE_PATTERN.length;
-      if (Math.floor((t - igniteAt) / step) >= last && !pending) finishIgnite();
-    }
-    for (const [i, knock] of knocks) {
-      if (Math.floor((t - knock.at) / step) >= knock.steps) knocks.delete(i);
-    }
-    return busy();
-  };
-
-  const wake = (): void => {
-    if (destroyed || reduce || !visible) return;
-    schedule(frame);
-  };
-
-  const showLit = (): void => {
-    igniteAt = null;
-    knocks.clear();
-    pending = false;
-    unschedule(frame);
-    letters.forEach((_, i) => paint(i, true));
-    finishIgnite();
-  };
-
-  const knockFor = (i: number, ms: number): void => {
-    if (destroyed || reduce || knocks.has(i) || i < 0 || i >= letters.length) return;
-    if (!busy()) step = stepFor(el);
-    knocks.set(i, { at: time(), steps: Math.max(1, Math.round(ms / step)) });
-    wake();
-  };
-
-  const randomLetter = (): number => Math.floor(Math.random() * letters.length);
-
-  // Listeners.
   const onPointerOver = (event: Event): void => {
     const target = event.target instanceof Element ? event.target.closest('.nitor-letter') : null;
     const i = target ? index.get(target) : undefined;
-    if (i !== undefined) knockFor(i, KNOCK_MS);
+    if (i !== undefined) sign.knock(i, KNOCK_MS);
   };
   if (options.knockOnHover !== false) art.addEventListener('pointerover', onPointerOver);
 
-  const release = retain();
-
-  const stopWatchingMotion = watchReducedMotion((value) => {
-    reduce = value;
-    if (reduce) showLit();
-  });
-
-  const stopWatchingVisibility = watchVisibility(el, (value) => {
-    if (value === visible) return;
-    visible = value;
-    if (!visible) {
-      pausedAt ??= now();
-      unschedule(frame);
-    } else {
-      if (pausedAt !== null) {
-        pausedTotal += now() - pausedAt;
-        pausedAt = null;
-      }
-      if (busy()) wake();
-    }
-  });
-
-  const removeFaults =
-    options.faults === false
-      ? () => {}
-      : addFaultTarget({
-          canFault: () => !destroyed && !reduce && visible && letters.length > 0 && !busy(),
-          fault: () => knockFor(randomLetter(), FAULT_MS),
-        });
-
+  let destroyed = false;
   const controller: NeonTextController = {
-    ignite() {
-      if (destroyed || letters.length === 0) return Promise.resolve();
-      igniting ??= new Promise<void>((resolve) => {
-        settle = resolve;
-      });
-      const promise = igniting;
-      if (reduce) {
-        showLit();
-        return promise;
-      }
-      step = stepFor(el);
-      knocks.clear();
-      igniteAt = time();
-      starts = letters.map(({ pos }) => Math.round((delay + pos * stagger) / step));
-      // Go dark now, in the same task, so the lit letters never show for a frame.
-      if (frame()) wake();
-      return promise;
-    },
+    ignite: () => sign.ignite(),
 
     knock(i?: number) {
       if (letters.length === 0) return;
-      knockFor(i ?? randomLetter(), KNOCK_MS);
+      sign.knock(i ?? sign.randomPart(), KNOCK_MS);
     },
 
     destroy() {
       if (destroyed) return;
       destroyed = true;
-      unschedule(frame);
       art.removeEventListener('pointerover', onPointerOver);
-      removeFaults();
-      stopWatchingVisibility();
-      stopWatchingMotion();
-      release();
-      knocks.clear();
+      sign.destroy();
       el.replaceChildren(original);
       if (instances.get(el) === controller) instances.delete(el);
-      finishIgnite();
     },
   };
 

@@ -37,12 +37,18 @@ export function mockReducedMotion(initial = false) {
   };
 }
 
-/** A controllable IntersectionObserver. */
+/** A controllable IntersectionObserver that honours each observer's threshold. */
 export function mockIntersection() {
   const observers = new Set<FakeObserver>();
   class FakeObserver {
     targets = new Set<Element>();
-    constructor(private readonly callback: IntersectionObserverCallback) {
+    readonly threshold: number;
+    constructor(
+      private readonly callback: IntersectionObserverCallback,
+      options: IntersectionObserverInit = {},
+    ) {
+      const threshold = options.threshold ?? 0;
+      this.threshold = Array.isArray(threshold) ? (threshold[0] ?? 0) : threshold;
       observers.add(this);
     }
     observe = vi.fn((el: Element) => void this.targets.add(el));
@@ -52,8 +58,12 @@ export function mockIntersection() {
       observers.delete(this);
     });
     takeRecords = () => [];
-    fire(el: Element, isIntersecting: boolean) {
-      const entry = { target: el, isIntersecting } as IntersectionObserverEntry;
+    fire(el: Element, ratio: number) {
+      const entry = {
+        target: el,
+        isIntersecting: ratio > 0,
+        intersectionRatio: ratio,
+      } as IntersectionObserverEntry;
       this.callback([entry], this as unknown as IntersectionObserver);
     }
   }
@@ -61,8 +71,10 @@ export function mockIntersection() {
   return {
     observed: () => [...observers].reduce((n, o) => n + o.targets.size, 0),
     observerCount: () => observers.size,
-    set(el: Element, visible: boolean) {
-      for (const observer of observers) if (observer.targets.has(el)) observer.fire(el, visible);
+    /** Report `el` as visible (fully, or by `ratio`) or hidden, to every observer watching it. */
+    set(el: Element, visible: boolean | number) {
+      const ratio = visible === true ? 1 : visible === false ? 0 : visible;
+      for (const observer of observers) if (observer.targets.has(el)) observer.fire(el, ratio);
     },
   };
 }

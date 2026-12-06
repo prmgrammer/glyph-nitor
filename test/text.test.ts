@@ -26,7 +26,8 @@ function mount(html = NAME, options: NeonTextOptions = {}) {
   const el = document.createElement('h1');
   el.innerHTML = html;
   document.body.append(el);
-  const controller = neonText(el, options);
+  // Faults are random, so only the tests about them turn them on.
+  const controller = neonText(el, { faults: false, ...options });
   controllers.push(controller);
   return { el, controller };
 }
@@ -225,20 +226,20 @@ describe('knock', () => {
 
 describe('idle faults', () => {
   it('flickers a letter every 2.5 to 6.5 seconds', () => {
-    const { el } = mount();
+    const { el } = mount(NAME, { faults: true });
     const changes = recordChanges(el, FAULT_MAX_MS + 500);
     expect(changes.length).toBeGreaterThan(0);
     expect(Math.min(...changes)).toBeGreaterThanOrEqual(2500);
   });
 
   it('never faults while the tab is hidden', () => {
-    const { el } = mount();
+    const { el } = mount(NAME, { faults: true });
     setPageHidden(true);
     expect(recordChanges(el, FAULT_MAX_MS * 3)).toEqual([]);
   });
 
   it('never faults while the element is off-screen', () => {
-    const { el } = mount();
+    const { el } = mount(NAME, { faults: true });
     intersection.set(el, false);
     expect(recordChanges(el, FAULT_MAX_MS * 3)).toEqual([]);
   });
@@ -261,7 +262,7 @@ describe('reduced motion', () => {
   });
 
   it('ignores knocks, hover and faults', () => {
-    const { el, controller } = mount();
+    const { el, controller } = mount(NAME, { faults: true });
     controller.knock(2);
     letters(el)[4]!.dispatchEvent(new Event('pointerover', { bubbles: true }));
     expect(recordChanges(el, FAULT_MAX_MS * 3)).toEqual([]);
@@ -349,7 +350,7 @@ describe('flash safety (WCAG 2.3.1)', () => {
     el.textContent = NAME;
     setSize(el, 1100, 160);
     document.body.append(el);
-    const controller = neonText(el);
+    const controller = neonText(el); // faults on: the worst case
     controllers.push(controller);
 
     const changes = worstCase(el, controller);
@@ -403,7 +404,7 @@ describe('flash safety (WCAG 2.3.1)', () => {
 describe('destroy', () => {
   it('removes every listener, observer, timer and frame', () => {
     const docRemove = vi.spyOn(document, 'removeEventListener');
-    const { el, controller } = mount();
+    const { el, controller } = mount(NAME, { faults: true });
     const art = el.querySelector('.nitor-letters')!;
     const artRemove = vi.spyOn(art, 'removeEventListener');
     controller.ignite();
@@ -425,8 +426,8 @@ describe('destroy', () => {
   });
 
   it('keeps shared resources until the last instance is destroyed', () => {
-    const a = mount();
-    const b = mount('Second');
+    const a = mount(NAME, { faults: true });
+    const b = mount('Second', { faults: true });
     a.controller.destroy();
     expect(intersection.observed()).toBe(1);
     expect(motion.listenerCount()).toBe(1);

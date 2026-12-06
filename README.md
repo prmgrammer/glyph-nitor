@@ -21,14 +21,24 @@ npm install glyph-nitor
 <h1 id="name">Paul McIntosh</h1>
 ```
 
-```js
-import { neonText } from 'glyph-nitor';
-
-const sign = neonText(document.getElementById('name'), { color: '#FF3EA5' });
-await sign.ignite();
+```html
+<section id="work">
+  <h2>Selected work</h2>
+  ...
+</section>
 ```
 
-Style the element so it already looks lit without JavaScript. Nitor then takes over the colour and glow of each letter.
+```js
+import { neonFrame, neonText } from 'glyph-nitor';
+
+const name = neonText(document.getElementById('name'), { color: '#FF3EA5' });
+const named = name.ignite();
+
+const work = document.getElementById('work');
+neonFrame(work, { heading: work.querySelector('h2'), traceOnView: true, after: named });
+```
+
+Style each element so it already looks lit without JavaScript. Nitor then takes over the colour and glow of each letter. A framed element carries `data-nitor-frame` while its tubes are drawn, so a fallback border can be limited to `:not([data-nitor-frame])`.
 
 ## API
 
@@ -52,10 +62,36 @@ Splits the text of `el` into letters and returns a controller. The letters start
 | `knock(index?): void` | Flickers one letter for about half a second (a random one if `index` is omitted). |
 | `destroy(): void` | Stops every effect, removes all listeners and observers, and restores the original content. |
 
+### `neonFrame(el, options?)`
+
+Draws a neon tube along each edge of `el` and returns a controller. The tubes start lit. If `el` is statically positioned it becomes `position: relative`.
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `color` | `string` | `'#36F1FF'` | Glow colour of the tubes. |
+| `coreColor` | `string` | `'#C9FCFF'` | Tube colour when lit. |
+| `offColor` | `string` | `'#2A2148'` | Tube colour when unlit. |
+| `thickness` | `number` | `3` | Tube thickness in pixels. |
+| `stagger` | `number` | `220` | Milliseconds between the starts of neighbouring sides. |
+| `heading` | `HTMLElement \| null` | `null` | An element, usually the section heading, that lights with the top side. |
+| `headingColor` | `string` | `'#E4FDFF'` | Heading colour when lit. |
+| `headingOffColor` | `string` | `'#2C3B55'` | Heading colour when unlit. |
+| `traceOnView` | `boolean` | `false` | Start dark and trace on once a quarter of the frame is on screen. |
+| `after` | `PromiseLike<unknown>` | | With `traceOnView`, also wait for this, such as another effect's `ignite()`. |
+| `hoverGlow` | `boolean` | `true` | Grow the glow while the pointer is over the frame. |
+| `faults` | `boolean` | `true` | Let the frame take part in random idle faults. |
+
+| Controller method | Description |
+| --- | --- |
+| `ignite(): Promise<void>` | Turns every side off, then traces them on: top, right, bottom, left. Resolves when all are lit. |
+| `knock(side?): void` | Flickers one side (`'top'`, `'right'`, `'bottom'` or `'left'`; random if omitted). |
+| `destroy(): void` | Stops every effect, removes the tubes and all listeners and observers, and restores the element. |
+
 ## Accessibility
 
 - **Screen readers.** The original text is kept in a visually hidden span. The split letters are `aria-hidden`, so the text is read as a word, not letter by letter.
-- **Reduced motion.** With `prefers-reduced-motion: reduce`, text shows its final lit state with no stutter, knocks or faults. Nitor follows the setting if it changes while the page is open.
+- **Decorative tubes.** Frame tubes are `aria-hidden` and ignore the pointer. The framed content is left untouched.
+- **Reduced motion.** With `prefers-reduced-motion: reduce`, every effect shows its final lit state with no stutter, trace, knocks or faults. The hover glow still grows, since it does not move or flash. Nitor follows the setting if it changes while the page is open.
 - **Flashing (WCAG 2.3.1).** An element whose area within any 341 × 256 px block is a quarter of that block or more never changes state more than six times in a second, which is three flashes. Smaller elements fall under the small-area exception and keep a faster rhythm. Size is measured each time an effect starts.
 - **No JavaScript.** Nothing is hidden before the script runs, so the page reads correctly without it.
 

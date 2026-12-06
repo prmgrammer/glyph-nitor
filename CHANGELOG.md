@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Added
 
 - `neonText(el, options)`: splits an element's text into letters that ignite with a neon stutter, flicker when knocked and fault at random while idle. Returns a controller with `ignite()`, `knock()` and `destroy()`.
+- `neonFrame(el, options)`: draws neon tubes along the four edges of an element that trace on in order (top, right, bottom, left), optionally once a quarter of the frame is on screen. A heading can light with the top side, the glow grows on hover, and sides fault at random while idle. Returns a controller with `ignite()`, `knock()` and `destroy()`.
 - A shared `requestAnimationFrame` scheduler, driven by elapsed time, that pauses while the tab is hidden; effects also pause while their element is off-screen.
 - Flash safety: an element larger than the WCAG 2.3.1 small-area limit never changes state more than six times a second (three flashes).
 - `prefers-reduced-motion: reduce` support: shows the lit state with no flicker, and follows the setting if it changes.
