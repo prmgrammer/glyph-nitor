@@ -1,0 +1,44 @@
+{
+  "name": "glyph-nitor",
+  "version": "0.1.0",
+  "description": "Neon text and frame effects for the web",
+  "keywords": [
+    "neon",
+    "text effect",
+    "animation",
+    "web components",
+    "accessibility"
+  ],
+  "homepage": "https://pmcintosh.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/prmgrammer/glyph-nitor.git"
+  },
+  "bugs": "https://github.com/prmgrammer/glyph-nitor/issues",
+  "license": "MIT",
+  "author": "Paul McIntosh",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
+  },
+  "devDependencies": {
+    "happy-dom": "^21.0.4",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
