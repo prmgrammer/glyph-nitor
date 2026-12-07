@@ -12,6 +12,8 @@ export interface NeonFrameOptions {
   offColor?: string;
   /** Tube thickness in pixels. Default 3. */
   thickness?: number;
+  /** Corner radius in pixels, so the tubes bend round the corners. Default 0 (square). */
+  radius?: number;
   /** Milliseconds between the starts of neighbouring sides. Default 220. */
   stagger?: number;
   /** An element, usually the section heading, that lights with the top side. */
@@ -55,22 +57,108 @@ const GLOW_LAYERS = [4, 12, 26];
 const HOVER_LAYERS = [48, 80];
 const HEADING_LAYERS = [6, 18];
 const VIEW_THRESHOLD = 0.25;
+/** How far past the frame's edge a side's glow may reach before it is masked out. */
+const MASK_OUT = 120;
+/** How far inside the corner arc a side's inward glow reaches before it fades. */
+const MASK_IN = 40;
+/** Width of the soft edge where a side's glow hands over to the next: degrees round a corner, pixels inwards. */
+const FEATHER = 30;
+
+/** Where each corner's arc is centred, in the mask image, which overhangs the frame by MASK_OUT. */
+type Corner = 'tl' | 'tr' | 'br' | 'bl';
+/** The direction from each arc's centre out through its corner, in CSS degrees (0 is up). */
+const CORNER_ANGLE: Record<Corner, number> = { tl: 315, tr: 45, br: 135, bl: 225 };
+/** Each side runs clockwise from its first corner to its second. */
+const SIDE_CORNERS: Record<FrameSide, [Corner, Corner]> = {
+  top: ['tl', 'tr'],
+  right: ['tr', 'br'],
+  bottom: ['br', 'bl'],
+  left: ['bl', 'tl'],
+};
+/** The direction that leads from a side into the frame. */
+const INWARD: Record<FrameSide, string> = {
+  top: 'to bottom',
+  right: 'to left',
+  bottom: 'to top',
+  left: 'to right',
+};
 
 const instances = new WeakMap<Element, NeonFrameController>();
 
-const shadow = (layers: number[], color: string): string =>
-  layers.map((size) => `0 0 ${size}px ${color}`).join(', ');
+const shadow = (layers: number[], color: string, inset = false): string =>
+  layers.map((size) => `${inset ? 'inset ' : ''}0 0 ${size}px ${color}`).join(', ');
 
-function placeTube(tube: HTMLElement, side: FrameSide, thickness: number): void {
-  const t = `${thickness}px`;
-  const across = side === 'top' || side === 'bottom';
-  Object.assign(tube.style, {
-    position: 'absolute',
-    pointerEvents: 'none',
-    borderRadius: t,
-    [side]: '0',
-    ...(across ? { left: '0', right: '0', height: t } : { top: '0', bottom: '0', width: t }),
-  });
+/**
+ * The mask for one side's glow. Two conic gradients, centred on the arcs at
+ * either end of the side, keep the half of the frame on the side's side of
+ * each corner's diagonal, with a soft edge across it; a linear gradient fades
+ * the glow out towards the middle of the frame. Their intersection is the
+ * side's share of the glow.
+ */
+function glowMask(side: FrameSide, radius: number): string {
+  const p = MASK_OUT + radius;
+  const centre: Record<Corner, string> = {
+    tl: `${p}px ${p}px`,
+    tr: `calc(100% - ${p}px) ${p}px`,
+    br: `calc(100% - ${p}px) calc(100% - ${p}px)`,
+    bl: `${p}px calc(100% - ${p}px)`,
+  };
+  // Opaque for the half turn that starts at `from`, feathered at both ends.
+  const halfTurn = (corner: Corner, from: number): string =>
+    `conic-gradient(from ${from - FEATHER / 2}deg at ${centre[corner]}, ` +
+    `transparent 0deg, #000 ${FEATHER}deg, #000 180deg, transparent ${180 + FEATHER}deg)`;
+  const [first, second] = SIDE_CORNERS[side];
+  const depth = MASK_OUT + radius + MASK_IN;
+  return [
+    halfTurn(first, CORNER_ANGLE[first]),
+    halfTurn(second, CORNER_ANGLE[second] + 180),
+    `linear-gradient(${INWARD[side]}, #000 ${depth}px, transparent ${depth + FEATHER}px)`,
+  ].join(', ');
+}
+
+/** A box over the whole frame, with the tube's border width and corner radius. */
+const frameBox = (thickness: number, radius: number): Partial<CSSStyleDeclaration> => ({
+  position: 'absolute',
+  inset: '0',
+  boxSizing: 'border-box',
+  border: `${thickness}px solid transparent`,
+  borderRadius: `${radius}px`,
+});
+
+/**
+ * One side's glow: a box over the whole frame whose shadows are masked to the
+ * side's share of the frame, fading softly into the next side's, so one side
+ * can be dark while its neighbour is lit.
+ */
+function buildGlow(doc: Document, side: FrameSide, thickness: number, radius: number): HTMLElement {
+  const glow = doc.createElement('span');
+  glow.className = `nitor-tube nitor-tube-${side}`;
+  glow.setAttribute('aria-hidden', 'true');
+  Object.assign(glow.style, frameBox(thickness, radius), { pointerEvents: 'none' });
+  const mask: Record<string, string> = {
+    'mask-image': glowMask(side, radius),
+    'mask-size': `calc(100% + ${MASK_OUT * 2}px) calc(100% + ${MASK_OUT * 2}px)`,
+    'mask-position': `-${MASK_OUT}px -${MASK_OUT}px`,
+    'mask-repeat': 'no-repeat',
+    'mask-clip': 'no-clip',
+    'mask-composite': 'intersect',
+  };
+  for (const [name, value] of Object.entries(mask)) glow.style.setProperty(name, value);
+  return glow;
+}
+
+/**
+ * The tubes themselves: one rounded box whose four borders are the four sides,
+ * each coloured lit or unlit on its own. Drawing them as a single element lets
+ * the browser join neighbouring sides on each corner's diagonal without a seam,
+ * and it is never masked, so the tubes stay at full strength round the corners.
+ */
+function buildCore(doc: Document, thickness: number, radius: number): HTMLElement {
+  const core = doc.createElement('span');
+  core.className = 'nitor-core';
+  core.setAttribute('aria-hidden', 'true');
+  Object.assign(core.style, frameBox(thickness, radius), { pointerEvents: 'none' });
+  return core;
 }
 
 /**
@@ -88,12 +176,15 @@ export function neonFrame(el: HTMLElement, options: NeonFrameOptions = {}): Neon
   const coreColor = options.coreColor ?? '#C9FCFF';
   const offColor = options.offColor ?? '#2A2148';
   const thickness = options.thickness ?? 3;
+  const radius = Math.max(0, options.radius ?? 0);
   const stagger = options.stagger ?? 220;
   const heading = options.heading ?? null;
   const headingColor = options.headingColor ?? '#E4FDFF';
   const headingOffColor = options.headingOffColor ?? '#2C3B55';
-  const glow = shadow(GLOW_LAYERS, color);
-  const hotGlow = shadow([...GLOW_LAYERS, ...HOVER_LAYERS], color);
+  // The tube glows outwards and, through inset shadows, inwards.
+  const inner = shadow(GLOW_LAYERS, color, true);
+  const glow = `${shadow(GLOW_LAYERS, color)}, ${inner}`;
+  const hotGlow = `${shadow([...GLOW_LAYERS, ...HOVER_LAYERS], color)}, ${inner}`;
   const headingGlow = shadow(HEADING_LAYERS, color);
 
   // Markup.
@@ -105,14 +196,9 @@ export function neonFrame(el: HTMLElement, options: NeonFrameOptions = {}): Neon
   if (!position || position === 'static') el.style.position = 'relative';
   el.setAttribute('data-nitor-frame', '');
 
-  const tubes = SIDES.map((side) => {
-    const tube = doc.createElement('span');
-    tube.className = `nitor-tube nitor-tube-${side}`;
-    tube.setAttribute('aria-hidden', 'true');
-    placeTube(tube, side, thickness);
-    el.append(tube);
-    return tube;
-  });
+  const tubes = SIDES.map((side) => buildGlow(doc, side, thickness, radius));
+  const core = buildCore(doc, thickness, radius);
+  el.append(...tubes, core);
 
   const originalHeading = heading
     ? {
@@ -130,7 +216,7 @@ export function neonFrame(el: HTMLElement, options: NeonFrameOptions = {}): Neon
     const tube = tubes[i];
     if (!tube) return;
     lit[i] = on;
-    tube.style.background = on ? coreColor : offColor;
+    core.style.setProperty(`border-${SIDES[i]}-color`, on ? coreColor : offColor);
     tube.style.boxShadow = on ? (hot ? hotGlow : glow) : 'none';
     if (i === 0 && heading) {
       heading.style.color = on ? headingColor : headingOffColor;
@@ -217,6 +303,7 @@ export function neonFrame(el: HTMLElement, options: NeonFrameOptions = {}): Neon
       el.removeEventListener('pointerleave', onLeave);
       sign.destroy();
       for (const tube of tubes) tube.remove();
+      core.remove();
       el.style.position = originalPosition;
       if (originalStyle === null && el.style.length === 0) el.removeAttribute('style');
       el.removeAttribute('data-nitor-frame');

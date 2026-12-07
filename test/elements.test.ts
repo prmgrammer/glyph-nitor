@@ -185,7 +185,7 @@ describe('<nitor-frame>', () => {
 
   it('maps attributes to options', () => {
     const el = render(
-      `<nitor-frame color="#FF3EA5" core-color="#FFC6E4" off-color="#000000" thickness="2" stagger="100" heading-color="#FFFFFF" heading-off-color="#222222" trace-on-view no-hover-glow no-faults>${FRAME}</nitor-frame>`,
+      `<nitor-frame color="#FF3EA5" core-color="#FFC6E4" off-color="#000000" thickness="2" radius="12" stagger="100" heading-color="#FFFFFF" heading-off-color="#222222" trace-on-view no-hover-glow no-faults>${FRAME}</nitor-frame>`,
       'nitor-frame',
     );
     expect(el.options).toEqual({
@@ -193,6 +193,7 @@ describe('<nitor-frame>', () => {
       coreColor: '#FFC6E4',
       offColor: '#000000',
       thickness: 2,
+      radius: 12,
       stagger: 100,
       headingColor: '#FFFFFF',
       headingOffColor: '#222222',
@@ -200,7 +201,8 @@ describe('<nitor-frame>', () => {
       hoverGlow: false,
       faults: false,
     });
-    expect(tubes(el)[0]?.style.height).toBe('2px');
+    expect(el.querySelector<HTMLElement>('.nitor-core')?.style.borderTopWidth).toBe('2px');
+    expect(el.querySelector<HTMLElement>('.nitor-core')?.style.borderRadius).toBe('12px');
   });
 
   it('uses its first heading when `heading` is empty', () => {
@@ -295,7 +297,7 @@ describe('<nitor-frame>', () => {
     const el = render(`<nitor-frame no-faults>${FRAME}</nitor-frame>`, 'nitor-frame');
     el.setAttribute('thickness', '5');
     expect(tubes(el)).toHaveLength(4);
-    expect(tubes(el)[0]?.style.height).toBe('5px');
+    expect(el.querySelector<HTMLElement>('.nitor-core')?.style.borderTopWidth).toBe('5px');
   });
 
   it('removes its tubes and releases everything when disconnected', () => {

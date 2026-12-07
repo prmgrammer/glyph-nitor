@@ -160,7 +160,7 @@ export class NitorText extends Base {
  * `<nitor-frame>`: neon tubes around its content. Give it `display: block`
  * (or any non-inline display) and a fallback border in your own CSS.
  *
- * Attributes: `color`, `core-color`, `off-color`, `thickness`, `stagger`,
+ * Attributes: `color`, `core-color`, `off-color`, `thickness`, `radius`, `stagger`,
  * `heading` (a selector inside the frame, or empty for its first heading),
  * `heading-color`, `heading-off-color`, `trace-on-view`, `after` (the id of an
  * element to wait for, such as a `<nitor-text ignite>`), `no-hover-glow` and
@@ -172,6 +172,7 @@ export class NitorFrame extends Base {
     'core-color',
     'off-color',
     'thickness',
+    'radius',
     'stagger',
     'heading',
     'heading-color',
@@ -195,6 +196,7 @@ export class NitorFrame extends Base {
         coreColor: this.getAttribute('core-color'),
         offColor: this.getAttribute('off-color'),
         thickness: readNumber(this, 'thickness'),
+        radius: readNumber(this, 'radius'),
         stagger: readNumber(this, 'stagger'),
         heading: selector === null ? null : this.querySelector<HTMLElement>(selector.trim() || ANY_HEADING),
         headingColor: this.getAttribute('heading-color'),

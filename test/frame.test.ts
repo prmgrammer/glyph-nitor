@@ -27,6 +27,7 @@ function mount(options: NeonFrameOptions = {}, size: [number, number] = [1100, 6
 const tubes = (el: Element): HTMLElement[] => [...el.querySelectorAll<HTMLElement>('.nitor-tube')];
 const tube = (el: Element, side: (typeof SIDES)[number]): HTMLElement =>
   el.querySelector<HTMLElement>(`.nitor-tube-${side}`)!;
+const core = (el: Element): HTMLElement => el.querySelector<HTMLElement>('.nitor-core')!;
 const isLit = (t: HTMLElement): boolean => t.style.boxShadow !== 'none';
 /** Lit state of top, right, bottom and left, as a string of 1s and 0s. */
 const litMap = (el: Element): string => tubes(el).map((t) => (isLit(t) ? '1' : '0')).join('');
@@ -72,12 +73,32 @@ describe('markup', () => {
       expect(t.style.pointerEvents).toBe('none');
       expect(t.style.position).toBe('absolute');
     }
-    expect(tube(el, 'top').style.height).toBe('3px');
-    expect(tube(el, 'top').style.top).toBe('0px');
-    expect(tube(el, 'right').style.width).toBe('3px');
-    expect(tube(el, 'right').style.right).toBe('0px');
-    expect(tube(el, 'bottom').style.bottom).toBe('0px');
-    expect(tube(el, 'left').style.left).toBe('0px');
+    // The tubes themselves are one decorative box, one border per side.
+    expect(el.querySelectorAll('.nitor-core')).toHaveLength(1);
+    expect(core(el).getAttribute('aria-hidden')).toBe('true');
+    expect(core(el).style.pointerEvents).toBe('none');
+    expect(core(el).style.borderTopWidth).toBe('3px');
+    expect(core(el).style.borderRadius).toBe('0px');
+  });
+
+  it('masks each glow softly to its own side of the frame', () => {
+    const { el } = mount();
+    const masks = tubes(el).map((t) => t.style.getPropertyValue('mask-image'));
+    for (const mask of masks) {
+      expect(mask.match(/conic-gradient/g)).toHaveLength(2);
+      expect(mask).toContain('linear-gradient');
+    }
+    expect(new Set(masks).size).toBe(4);
+    // The tube itself is never masked, so it stays at full strength round the corners.
+    expect(core(el).style.getPropertyValue('mask-image')).toBe('');
+  });
+
+  it('rounds the corners with radius', () => {
+    const { el } = mount({ radius: 16 });
+    expect(core(el).style.borderRadius).toBe('16px');
+    for (const t of tubes(el)) expect(t.style.borderRadius).toBe('16px');
+    // The mask's corners are centred on the arcs (16px in, plus the 120px overhang).
+    expect(tube(el, 'top').style.getPropertyValue('mask-image')).toContain('136px 136px');
   });
 
   it('leaves the content and its accessible text alone', () => {
@@ -103,15 +124,19 @@ describe('markup', () => {
 
   it('honours thickness', () => {
     const { el } = mount({ thickness: 2 });
-    expect(tube(el, 'top').style.height).toBe('2px');
-    expect(tube(el, 'left').style.width).toBe('2px');
+    expect(core(el).style.borderTopWidth).toBe('2px');
+    expect(core(el).style.borderLeftWidth).toBe('2px');
   });
 
   it('starts lit, heading included', () => {
     const { el, heading } = mount({ color: '#FF3EA5', coreColor: '#FFC6E4' });
     expect(litMap(el)).toBe('1111');
-    expect(tube(el, 'top').style.background).toBe('#FFC6E4');
+    for (const side of ['Top', 'Right', 'Bottom', 'Left'] as const) {
+      expect(core(el).style[`border${side}Color`]).toBe('#FFC6E4');
+    }
     expect(tube(el, 'top').style.boxShadow).toContain('26px');
+    // It glows inwards as well as outwards.
+    expect(tube(el, 'top').style.boxShadow).toContain('inset');
     expect(tube(el, 'top').style.boxShadow).toContain('#FF3EA5');
     expect(heading.style.color).toBe('#E4FDFF');
   });
@@ -133,6 +158,8 @@ describe('ignite', () => {
     const done = vi.fn();
     controller.ignite().then(done);
     expect(litMap(el)).toBe('0000');
+    expect(core(el).style.borderTopColor).toBe('#2A2148');
+    expect(core(el).style.borderLeftColor).toBe('#2A2148');
     expect(heading.style.color).toBe('#2C3B55');
     expect(heading.style.textShadow).toBe('none');
 

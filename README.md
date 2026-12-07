@@ -91,6 +91,7 @@ Draws a neon tube along each edge of `el` and returns a controller. The tubes st
 | `coreColor` | `string` | `'#C9FCFF'` | Tube colour when lit. |
 | `offColor` | `string` | `'#2A2148'` | Tube colour when unlit. |
 | `thickness` | `number` | `3` | Tube thickness in pixels. |
+| `radius` | `number` | `0` | Corner radius in pixels, so the tubes bend round the corners. Match it to your fallback border's `border-radius`. |
 | `stagger` | `number` | `220` | Milliseconds between the starts of neighbouring sides. |
 | `heading` | `HTMLElement \| null` | `null` | An element, usually the section heading, that lights with the top side. |
 | `headingColor` | `string` | `'#E4FDFF'` | Heading colour when lit. |
@@ -131,7 +132,7 @@ Wraps `neonFrame`. Attributes:
 | Attribute | Option | Description |
 | --- | --- | --- |
 | `color`, `core-color`, `off-color` | `color`, `coreColor`, `offColor` | Colours, as above. |
-| `thickness`, `stagger` | `thickness`, `stagger` | Tube thickness in pixels; milliseconds between sides. |
+| `thickness`, `radius`, `stagger` | `thickness`, `radius`, `stagger` | Tube thickness and corner radius in pixels; milliseconds between sides. |
 | `heading` | `heading` | A selector for the heading inside the frame. Leave it empty to use the frame's first `h1` to `h6`. |
 | `heading-color`, `heading-off-color` | `headingColor`, `headingOffColor` | Heading colours. |
 | `trace-on-view` | `traceOnView: true` | Start dark and trace on once a quarter is on screen. |
