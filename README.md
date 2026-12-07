@@ -40,6 +40,25 @@ neonFrame(work, { heading: work.querySelector('h2'), traceOnView: true, after: n
 
 Style each element so it already looks lit without JavaScript. Nitor then takes over the colour and glow of each letter. A framed element carries `data-nitor-frame` while its tubes are drawn, so a fallback border can be limited to `:not([data-nitor-frame])`.
 
+### Custom elements
+
+The same effects work in plain HTML with no script of your own. Import `glyph-nitor/elements` once to register `<nitor-text>` and `<nitor-frame>`:
+
+```html
+<h1><nitor-text id="name" ignite>Paul McIntosh</nitor-text></h1>
+
+<nitor-frame heading trace-on-view after="name">
+  <h2>Selected work</h2>
+  ...
+</nitor-frame>
+
+<script type="module">
+  import 'glyph-nitor/elements';
+</script>
+```
+
+Each element builds its effect when it connects, removes it when it disconnects, and rebuilds it when an option attribute changes. Custom elements are inline by default, so give `nitor-frame` a block display in your CSS.
+
 ## API
 
 ### `neonText(el, options?)`
@@ -86,6 +105,46 @@ Draws a neon tube along each edge of `el` and returns a controller. The tubes st
 | `ignite(): Promise<void>` | Turns every side off, then traces them on: top, right, bottom, left. Resolves when all are lit. |
 | `knock(side?): void` | Flickers one side (`'top'`, `'right'`, `'bottom'` or `'left'`; random if omitted). |
 | `destroy(): void` | Stops every effect, removes the tubes and all listeners and observers, and restores the element. |
+
+### `<nitor-text>`
+
+Wraps `neonText`. Attributes:
+
+| Attribute | Option | Description |
+| --- | --- | --- |
+| `color`, `lit-color`, `off-color` | `color`, `litColor`, `offColor` | Colours, as above. |
+| `delay`, `stagger` | `delay`, `stagger` | Timings in milliseconds. |
+| `no-knock` | `knockOnHover: false` | Don't flicker letters on hover. |
+| `no-faults` | `faults: false` | Leave this element out of idle faults. |
+| `ignite` | | Play the ignition when the element first connects. |
+
+| Method | Description |
+| --- | --- |
+| `ignite(): Promise<void>` | Plays the ignition. |
+| `knock(index?): void` | Flickers one letter. |
+| `whenLit(): Promise<void>` | Resolves when the current ignition ends, or when the first one ends if the element has `ignite` and has not connected yet. Otherwise resolves at once. |
+
+### `<nitor-frame>`
+
+Wraps `neonFrame`. Attributes:
+
+| Attribute | Option | Description |
+| --- | --- | --- |
+| `color`, `core-color`, `off-color` | `color`, `coreColor`, `offColor` | Colours, as above. |
+| `thickness`, `stagger` | `thickness`, `stagger` | Tube thickness in pixels; milliseconds between sides. |
+| `heading` | `heading` | A selector for the heading inside the frame. Leave it empty to use the frame's first `h1` to `h6`. |
+| `heading-color`, `heading-off-color` | `headingColor`, `headingOffColor` | Heading colours. |
+| `trace-on-view` | `traceOnView: true` | Start dark and trace on once a quarter is on screen. |
+| `after` | `after` | With `trace-on-view`, the id of an element to wait for, such as a `<nitor-text ignite>`. It may come later in the page. |
+| `no-hover-glow` | `hoverGlow: false` | Keep the glow steady on hover. |
+| `no-faults` | `faults: false` | Leave this frame out of idle faults. |
+
+| Method | Description |
+| --- | --- |
+| `ignite(): Promise<void>` | Traces the frame on. |
+| `knock(side?): void` | Flickers one side. |
+
+The element classes, `NitorText` and `NitorFrame`, are exported from `glyph-nitor/elements` with `defineNitorElements()`, which registers them and is safe to call more than once.
 
 ## Accessibility
 

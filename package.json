@@ -18,11 +18,17 @@
   "license": "MIT",
   "author": "Paul McIntosh",
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "./dist/elements.js"
+  ],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./elements": {
+      "types": "./dist/elements.d.ts",
+      "default": "./dist/elements.js"
     }
   },
   "files": [
