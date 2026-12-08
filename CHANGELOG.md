@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-07
+
 ### Added
 
 - `neonText(el, options)`: splits an element's text into letters that ignite with a neon stutter, flicker when knocked and fault at random while idle. Returns a controller with `ignite()`, `knock()` and `destroy()`.
@@ -12,3 +14,6 @@ All notable changes to this project are documented here. The format follows [Kee
 - Flash safety: an element larger than the WCAG 2.3.1 small-area limit never changes state more than six times a second (three flashes).
 - `<nitor-text>` and `<nitor-frame>` custom elements, registered by importing `glyph-nitor/elements`. They map attributes to options, build the effect on connect and remove it on disconnect. `<nitor-text ignite>` ignites on first connect, and `<nitor-frame after="id">` waits for that element to finish.
 - `prefers-reduced-motion: reduce` support: shows the lit state with no flicker, and follows the setting if it changes.
+
+[Unreleased]: https://github.com/prmgrammer/glyph-nitor/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/prmgrammer/glyph-nitor/releases/tag/v0.1.0
