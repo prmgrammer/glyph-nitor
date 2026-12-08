@@ -29,6 +29,8 @@ const tube = (el: Element, side: (typeof SIDES)[number]): HTMLElement =>
   el.querySelector<HTMLElement>(`.nitor-tube-${side}`)!;
 const core = (el: Element): HTMLElement => el.querySelector<HTMLElement>('.nitor-core')!;
 const isLit = (t: HTMLElement): boolean => t.style.boxShadow !== 'none';
+/** A pointer event from a mouse, pen or touch. */
+const pointer = (type: string, pointerType: string): Event => Object.assign(new Event(type), { pointerType });
 /** Lit state of top, right, bottom and left, as a string of 1s and 0s. */
 const litMap = (el: Element): string => tubes(el).map((t) => (isLit(t) ? '1' : '0')).join('');
 
@@ -223,6 +225,62 @@ describe('hover glow', () => {
     const { el } = mount({ hoverGlow: false });
     el.dispatchEvent(new Event('pointerenter'));
     for (const t of tubes(el)) expect(t.style.boxShadow).not.toContain('80px');
+  });
+
+  it('ignores touch, since a finger only hovers while pressing', () => {
+    const { el } = mount();
+    el.dispatchEvent(pointer('pointerenter', 'touch'));
+    for (const t of tubes(el)) expect(t.style.boxShadow).not.toContain('80px');
+    el.dispatchEvent(pointer('pointerenter', 'pen'));
+    for (const t of tubes(el)) expect(t.style.boxShadow).toContain('80px');
+  });
+});
+
+describe('setHot', () => {
+  it('holds the hover glow on and off from a script, with no flicker', () => {
+    const { el, controller } = mount();
+    controller.setHot(true);
+    for (const t of tubes(el)) expect(t.style.boxShadow).toContain('80px');
+    expect(recordChanges(el, 500)).toEqual([]);
+    controller.setHot(false);
+    for (const t of tubes(el)) expect(t.style.boxShadow).not.toContain('48px');
+    expect(litMap(el)).toBe('1111');
+  });
+
+  it('shows only on lit sides, and sides that light later come on hot', () => {
+    const { el, controller } = mount();
+    controller.ignite();
+    controller.setHot(true);
+    expect(litMap(el)).toBe('0000');
+    vi.advanceTimersByTime(4000);
+    for (const t of tubes(el)) expect(t.style.boxShadow).toContain('80px');
+  });
+
+  it('combines with hover: the glow stays while either is on', () => {
+    const { el, controller } = mount();
+    controller.setHot(true);
+    el.dispatchEvent(pointer('pointerenter', 'mouse'));
+    el.dispatchEvent(new Event('pointerleave'));
+    for (const t of tubes(el)) expect(t.style.boxShadow).toContain('80px');
+    el.dispatchEvent(pointer('pointerenter', 'mouse'));
+    controller.setHot(false);
+    for (const t of tubes(el)) expect(t.style.boxShadow).toContain('80px');
+    el.dispatchEvent(new Event('pointerleave'));
+    for (const t of tubes(el)) expect(t.style.boxShadow).not.toContain('80px');
+  });
+
+  it('works under reduced motion, since it is not motion', () => {
+    motion.set(true);
+    const { el, controller } = mount();
+    controller.setHot(true);
+    for (const t of tubes(el)) expect(t.style.boxShadow).toContain('80px');
+  });
+
+  it('does nothing once destroyed', () => {
+    const { el, controller } = mount();
+    controller.destroy();
+    expect(() => controller.setHot(true)).not.toThrow();
+    expect(tubes(el)).toHaveLength(0);
   });
 });
 
@@ -420,5 +478,31 @@ describe('pausing and destroy', () => {
     const { el, heading } = mount();
     controllers.push(neonFrame(el, { heading }));
     expect(tubes(el)).toHaveLength(4);
+  });
+});
+
+describe('glow', () => {
+  it('scales the tube, hover and heading glow', () => {
+    const { el, heading } = mount({ glow: 0.5 });
+    const top = tube(el, 'top');
+    expect(top.style.boxShadow).toContain('13px');
+    expect(top.style.boxShadow).not.toContain('26px');
+    expect(heading.style.textShadow).toContain('9px');
+    el.dispatchEvent(new Event('pointerenter'));
+    expect(top.style.boxShadow).toContain('40px');
+    expect(top.style.boxShadow).not.toContain('80px');
+  });
+
+  it('widens the masks for a stronger glow, so it is not cut off', () => {
+    const { el } = mount({ glow: 2, radius: 16 });
+    // 16px in, plus twice the 120px overhang.
+    expect(tube(el, 'top').style.getPropertyValue('mask-image')).toContain('256px 256px');
+  });
+
+  it('accepts CSS custom properties as colours', () => {
+    const { el, heading } = mount({ color: 'var(--glow)', coreColor: 'var(--core)', headingColor: 'var(--sign)' });
+    expect(tube(el, 'top').style.boxShadow).toContain('var(--glow)');
+    expect(core(el).style.getPropertyValue('border-top-color')).toBe('var(--core)');
+    expect(heading.style.color).toBe('var(--sign)');
   });
 });

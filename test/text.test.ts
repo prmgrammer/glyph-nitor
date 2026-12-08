@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { neonText, type NeonTextController, type NeonTextOptions } from '../src/index.js';
-import { FAULT_MAX_MS } from '../src/faults.js';
+import { neonText, setFaultInterval, type IgniteStep, type NeonTextController, type NeonTextOptions } from '../src/index.js';
+import { FAULT_MAX_MS, FAULT_MIN_MS } from '../src/faults.js';
 import { FAST_STEP_MS, SAFE_STEP_MS } from '../src/flash.js';
 import { debug } from '../src/scheduler.js';
 import {
@@ -59,6 +59,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setFaultInterval(FAULT_MIN_MS, FAULT_MAX_MS);
   for (const controller of controllers) controller.destroy();
   controllers = [];
   document.body.replaceChildren();
@@ -446,5 +447,213 @@ describe('destroy', () => {
     void controller.ignite();
     expect(el.innerHTML).toBe(NAME);
     expect(debug.taskCount()).toBe(0);
+  });
+});
+
+describe('colours and glow', () => {
+  it('accepts CSS custom properties as colours, so a theme can change them', () => {
+    const { el } = mount(NAME, { color: 'var(--tube)', litColor: 'var(--lit)', offColor: 'var(--off)' });
+    const first = letters(el)[0]!;
+    expect(first.style.color).toBe('var(--lit)');
+    expect(first.style.textShadow).toContain('var(--tube)');
+  });
+
+  it('scales every glow layer with glow', () => {
+    const { el } = mount(NAME, { glow: 0.5 });
+    const shadow = letters(el)[0]!.style.textShadow;
+    expect(shadow).toContain('2px');
+    expect(shadow).toContain('30px');
+    expect(shadow).not.toContain('60px');
+  });
+});
+
+describe('scripted ignite', () => {
+  const WORDMARK = 'pmcintosh';
+  /** The p lights at once, goes dark while the rest flicker on, then relights. */
+  const SCRIPT: IgniteStep[] = [
+    { letters: [0], at: 0, pattern: [1] },
+    { letters: [1, 2, 3, 4, 5, 6, 7, 8], at: 600, stagger: 60 },
+    { letters: [0], at: 600, pattern: [1, 0, 1, 0, 0] },
+    { letters: [0], at: 1600, pattern: [0, 1, 0, 1, 1] },
+  ];
+
+  function mountSmall(options: NeonTextOptions = {}) {
+    const el = document.createElement('a');
+    el.textContent = WORDMARK;
+    setSize(el, 110, 30);
+    document.body.append(el);
+    const controller = neonText(el, { faults: false, ...options });
+    controllers.push(controller);
+    return { el, controller };
+  }
+
+  it('plays each step on its own letters, holding the last state between steps', async () => {
+    const { el, controller } = mountSmall();
+    const done = vi.fn();
+    controller.ignite(SCRIPT).then(done);
+    expect(litMap(el)).toBe('000000000');
+
+    vi.advanceTimersByTime(300);
+    expect(litMap(el)).toBe('100000000');
+
+    vi.advanceTimersByTime(900); // 1200 ms: p held dark, the rest lighting
+    expect(litMap(el)[0]).toBe('0');
+    expect(litMap(el).slice(1)).toContain('1');
+
+    vi.advanceTimersByTime(900); // 2100 ms: settled
+    expect(litMap(el)).toBe('111111111');
+    await Promise.resolve();
+    expect(done).toHaveBeenCalledOnce();
+  });
+
+  it('leaves letters that no step names dark until the script ends', () => {
+    const { el, controller } = mount('Ab');
+    controller.ignite([{ letters: [0], pattern: [1, 1, 1, 1, 1, 1] }]);
+    vi.advanceTimersByTime(200);
+    expect(litMap(el)).toBe('10');
+    vi.advanceTimersByTime(1000);
+    expect(litMap(el)).toBe('11');
+  });
+
+  it('ignores letter indices out of range', () => {
+    const { el, controller } = mount('Ab');
+    expect(() => controller.ignite([{ letters: [0, 99, -1, 1.5], pattern: [1] }])).not.toThrow();
+    vi.advanceTimersByTime(1000);
+    expect(litMap(el)).toBe('11');
+  });
+
+  it('plays the default ignition for an empty script', () => {
+    const { el, controller } = mount();
+    controller.ignite([]);
+    vi.advanceTimersByTime(300);
+    expect(litMap(el)).toBe(ALL_OFF);
+    vi.advanceTimersByTime(3000);
+    expect(litMap(el)).toBe(ALL_LIT);
+  });
+
+  it('shows the final lit state at once under reduced motion', async () => {
+    motion.set(true);
+    const { el, controller } = mountSmall();
+    await expect(controller.ignite(SCRIPT)).resolves.toBeUndefined();
+    expect(litMap(el)).toBe('111111111');
+    expect(debug.taskCount()).toBe(0);
+  });
+
+  it('keeps a large element to three flashes in any second', () => {
+    const el = document.createElement('h1');
+    el.textContent = WORDMARK;
+    setSize(el, 1100, 160);
+    document.body.append(el);
+    const controller = neonText(el, { faults: false });
+    controllers.push(controller);
+    controller.ignite(SCRIPT);
+    const changes = recordChanges(el, 6000);
+    expect(changes.length).toBeGreaterThan(5);
+    expect(maxChangesPerSecond(changes)).toBeLessThanOrEqual(6);
+    expect(litMap(el)).toBe('111111111');
+  });
+});
+
+describe('loose letters', () => {
+  /** A small sign whose p is loose, faulting every `interval` ms (the default when null). */
+  function mountLoose(interval: [number, number] | null = [1000, 2000]) {
+    const el = document.createElement('a');
+    el.textContent = 'pmcintosh';
+    setSize(el, 110, 30);
+    document.body.append(el);
+    const options: NeonTextOptions = { faults: false, loose: [0] };
+    if (interval) options.looseInterval = interval;
+    const controller = neonText(el, options);
+    controllers.push(controller);
+    return { el, controller };
+  }
+
+  it('flickers only the loose letter, on its own timer', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const { el } = mountLoose();
+    const rest = new Set<string>();
+    // One fault at 1 s, lasting about 450 ms; the next is not due until about 2.45 s.
+    const changes = recordChanges(el, 2000, () => rest.add(litMap(el).slice(1)));
+    expect(changes.length).toBeGreaterThan(0);
+    expect(Math.min(...changes)).toBeGreaterThanOrEqual(1000);
+    expect([...rest]).toEqual(['11111111']);
+    expect(litMap(el)).toBe('111111111');
+  });
+
+  it('keeps faulting, every 1.5 to 4 seconds by default', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const { el } = mountLoose(null);
+    const changes = recordChanges(el, 3600);
+    expect(Math.min(...changes)).toBeGreaterThanOrEqual(1500);
+    expect(Math.min(...changes)).toBeLessThan(1600);
+    // A second fault starts about 1.5 s after the first one ends.
+    expect(changes.some((t) => t > 3000)).toBe(true);
+  });
+
+  it('never faults while the tab is hidden or the element is off-screen', () => {
+    const hidden = mountLoose();
+    setPageHidden(true);
+    expect(recordChanges(hidden.el, 6000)).toEqual([]);
+    setPageHidden(false);
+    intersection.set(hidden.el, false);
+    expect(recordChanges(hidden.el, 6000)).toEqual([]);
+  });
+
+  it('never faults under reduced motion, and needs no timer then', () => {
+    motion.set(true);
+    const { el } = mountLoose();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(recordChanges(el, 6000)).toEqual([]);
+
+    motion.set(false);
+    expect(vi.getTimerCount()).toBe(1);
+    expect(recordChanges(el, 2600).length).toBeGreaterThan(0);
+  });
+
+  it('waits for an ignition to finish', () => {
+    const { el, controller } = mountLoose([100, 100]);
+    controller.ignite([{ pattern: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1] }]);
+    vi.advanceTimersByTime(120);
+    // The p's own stutter is all lit, so any change to it during the ignition would be a fault.
+    const p = letters(el)[0]!;
+    for (let t = 0; t < 1500; t++) {
+      vi.advanceTimersByTime(1);
+      expect(isLit(p)).toBe(true);
+    }
+  });
+
+  it('clears its timer on destroy', () => {
+    const { controller } = mountLoose();
+    expect(vi.getTimerCount()).toBe(1);
+    controller.destroy();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('keeps a large element to three flashes in any second', () => {
+    const el = document.createElement('h1');
+    el.textContent = NAME;
+    setSize(el, 1100, 160);
+    document.body.append(el);
+    const controller = neonText(el, { loose: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], looseInterval: [100, 100] });
+    controllers.push(controller);
+    const changes = recordChanges(el, 8000);
+    expect(changes.length).toBeGreaterThan(10);
+    expect(maxChangesPerSecond(changes)).toBeLessThanOrEqual(6);
+  });
+});
+
+describe('setFaultInterval', () => {
+  it('changes the page-wide fault interval at once', () => {
+    const { el } = mount(NAME, { faults: true });
+    setFaultInterval(10_000, 12_000);
+    const changes = recordChanges(el, 12_600);
+    expect(changes.length).toBeGreaterThan(0);
+    expect(Math.min(...changes)).toBeGreaterThanOrEqual(10_000);
+  });
+
+  it('rejects an invalid interval', () => {
+    expect(() => setFaultInterval(-1)).toThrow(RangeError);
+    expect(() => setFaultInterval(5000, 2000)).toThrow(RangeError);
+    expect(() => setFaultInterval(Number.NaN)).toThrow(RangeError);
   });
 });

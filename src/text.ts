@@ -1,4 +1,4 @@
-import { createSign } from './sign.js';
+import { createSign, type Segment } from './sign.js';
 
 export interface NeonTextOptions {
   /** Glow colour of the tube. Default `#FF3EA5`. */
@@ -15,6 +15,30 @@ export interface NeonTextOptions {
   knockOnHover?: boolean;
   /** Let this element take part in random idle faults. Default `true`. */
   faults?: boolean;
+  /** Scale for the glow around lit letters: 0.5 halves every layer. Default 1. */
+  glow?: number;
+  /**
+   * Letters (by index, counting letters only, not spaces) that are loose: they
+   * fault on their own timer, more often than the page-wide faults. Default none.
+   */
+  loose?: readonly number[];
+  /** Milliseconds between faults of loose letters, as `[min, max]`. Default `[1500, 4000]`. */
+  looseInterval?: readonly [number, number];
+}
+
+/** One step of a scripted ignition. See `NeonTextController.ignite()`. */
+export interface IgniteStep {
+  /** Letters this step plays on, by index (counting letters only, not spaces). Default every letter. */
+  letters?: readonly number[];
+  /** Milliseconds after `ignite()` at which the step starts. Default 0. */
+  at?: number;
+  /**
+   * The stutter, one entry per step of the flicker rhythm: 1 is lit, 0 is off.
+   * A letter holds the last entry until its next step. Default the ignition stutter.
+   */
+  pattern?: readonly number[];
+  /** Milliseconds between the starts of neighbouring letters in this step. Default the `stagger` option. */
+  stagger?: number;
 }
 
 export interface NeonTextController {
@@ -22,8 +46,12 @@ export interface NeonTextController {
    * Turn every letter off, then light them one by one with a stutter.
    * Resolves once every letter is lit (at once under reduced motion, or when
    * the controller is destroyed).
+   *
+   * Pass `steps` to script the ignition instead. Letters no step names stay
+   * dark until the script ends, and every letter is lit once its last step
+   * finishes, so the script always ends with the whole sign lit.
    */
-  ignite(): Promise<void>;
+  ignite(steps?: readonly IgniteStep[]): Promise<void>;
   /** Flicker one letter for about half a second. Picks a random letter when `index` is omitted. */
   knock(index?: number): void;
   /** Stop every effect, remove all listeners and restore the original content. */
@@ -50,6 +78,8 @@ const VISUALLY_HIDDEN: Partial<CSSStyleDeclaration> = {
 };
 
 const instances = new WeakMap<Element, NeonTextController>();
+
+const round = (n: number): number => Math.round(n * 100) / 100;
 
 function graphemes(text: string): string[] {
   if (typeof Intl !== 'undefined' && 'Segmenter' in Intl) {
@@ -80,7 +110,8 @@ export function neonText(el: HTMLElement, options: NeonTextOptions = {}): NeonTe
   const offColor = options.offColor ?? '#3D2A52';
   const delay = options.delay ?? 440;
   const stagger = options.stagger ?? 110;
-  const glow = GLOW_LAYERS.map((size) => `0 0 ${size}px ${color}`).join(', ');
+  const scale = Math.max(0, options.glow ?? 1);
+  const glow = GLOW_LAYERS.map((size) => `0 0 ${round(size * scale)}px ${color}`).join(', ');
 
   // Build the split copy.
   const doc = el.ownerDocument;
@@ -136,7 +167,24 @@ export function neonText(el: HTMLElement, options: NeonTextOptions = {}): NeonTe
     offset: (i) => i,
     faults: options.faults !== false,
     faultMs: FAULT_MS,
+    loose: options.loose,
+    looseInterval: options.looseInterval,
   });
+
+  /** Turn a script into each letter's segments. */
+  const plan = (steps: readonly IgniteStep[]): Segment[][] => {
+    const tracks: Segment[][] = letters.map(() => []);
+    for (const step of steps) {
+      const targets = step.letters ?? letters.map((_, i) => i);
+      const pattern = step.pattern ?? IGNITE_PATTERN;
+      const at = step.at ?? 0;
+      const gap = step.stagger ?? stagger;
+      targets.forEach((i, n) => {
+        tracks[i]?.push({ startMs: at + n * gap, pattern });
+      });
+    }
+    return tracks;
+  };
 
   const onPointerOver = (event: Event): void => {
     const target = event.target instanceof Element ? event.target.closest('.nitor-letter') : null;
@@ -147,7 +195,8 @@ export function neonText(el: HTMLElement, options: NeonTextOptions = {}): NeonTe
 
   let destroyed = false;
   const controller: NeonTextController = {
-    ignite: () => sign.ignite(),
+    ignite: (steps?: readonly IgniteStep[]) =>
+      sign.ignite(steps && steps.length > 0 ? plan(steps) : undefined),
 
     knock(i?: number) {
       if (letters.length === 0) return;

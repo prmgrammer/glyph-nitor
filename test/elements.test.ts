@@ -89,6 +89,28 @@ describe('<nitor-text>', () => {
     expect(el.options).toEqual({});
   });
 
+  it('maps glow and loose letters', () => {
+    const el = render(
+      '<nitor-text glow="0.5" loose="0, 2" loose-interval="1000 2000" no-faults>Abc</nitor-text>',
+      'nitor-text',
+    );
+    expect(el.options).toEqual({ glow: 0.5, loose: [0, 2], looseInterval: [1000, 2000], faults: false });
+  });
+
+  it('ignores invalid loose letters and intervals', () => {
+    const el = render('<nitor-text loose="a" loose-interval="5000 2000">Abc</nitor-text>', 'nitor-text');
+    expect(el.options).toEqual({});
+    el.setAttribute('loose-interval', '1000');
+    expect(el.options).toEqual({});
+  });
+
+  it('passes a script to ignite()', () => {
+    const el = render('<nitor-text no-faults>Ab</nitor-text>', 'nitor-text');
+    void el.ignite([{ letters: [0], pattern: [1, 1, 1, 1, 1, 1] }]);
+    vi.advanceTimersByTime(200);
+    expect(litMap(el)).toBe('10');
+  });
+
   it('knocks a letter on hover unless `no-knock` is set', () => {
     const on = render('<nitor-text no-faults>Ab</nitor-text>', 'nitor-text');
     letters(on)[0]?.dispatchEvent(new Event('pointerover', { bubbles: true }));
@@ -205,6 +227,12 @@ describe('<nitor-frame>', () => {
     expect(el.querySelector<HTMLElement>('.nitor-core')?.style.borderRadius).toBe('12px');
   });
 
+  it('maps glow', () => {
+    const el = render('<nitor-frame glow="0.5"><h2>Work</h2></nitor-frame>', 'nitor-frame');
+    expect(el.options.glow).toBe(0.5);
+    expect(tubes(el)[0]?.style.boxShadow).toContain('13px');
+  });
+
   it('uses its first heading when `heading` is empty', () => {
     const el = render(`<nitor-frame heading no-faults>${FRAME}</nitor-frame>`, 'nitor-frame');
     const h2 = el.querySelector('h2');
@@ -248,6 +276,43 @@ describe('<nitor-frame>', () => {
     await vi.advanceTimersByTimeAsync(10000);
     expect(litMap(name)).toBe('1'.repeat(12));
     expect(tubeMap(frame)).toBe('1111');
+  });
+
+  it('stops waiting once the `after` target is off-screen, where it is paused', async () => {
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      `<nitor-text id="name" ignite no-faults>Paul McIntosh</nitor-text>
+       <nitor-frame after="name" trace-on-view no-faults>${FRAME}</nitor-frame>`,
+    );
+    const name = document.querySelector('nitor-text')!;
+    const frame = document.querySelector('nitor-frame')!;
+    setSize(frame, 1100, 600);
+    intersection.set(frame, 1);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(tubeMap(frame)).toBe('0000');
+
+    // Scrolled past the name mid-ignition: it pauses, and the frame goes ahead.
+    intersection.set(name, false);
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(tubeMap(frame)).toBe('1111');
+    expect(litMap(name)).not.toBe('1'.repeat(12));
+
+    // Back in view, the name finishes its ignition.
+    intersection.set(name, true);
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(litMap(name)).toBe('1'.repeat(12));
+  });
+
+  it('does not wait for an `after` target already known to be off-screen', async () => {
+    document.body.insertAdjacentHTML('beforeend', '<nitor-text id="name" ignite no-faults>Paul McIntosh</nitor-text>');
+    const name = document.querySelector('nitor-text')!;
+    // The name's own effect hears it first, as when the page loads scrolled down.
+    intersection.set(name, false);
+    const frame = render(`<nitor-frame after="name" trace-on-view no-faults>${FRAME}</nitor-frame>`, 'nitor-frame');
+    intersection.set(frame, 1);
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(tubeMap(frame)).toBe('1111');
+    expect(litMap(name)).not.toBe('1'.repeat(12));
   });
 
   it('finds an `after` target that comes later in the page', async () => {
@@ -298,6 +363,26 @@ describe('<nitor-frame>', () => {
     el.setAttribute('thickness', '5');
     expect(tubes(el)).toHaveLength(4);
     expect(el.querySelector<HTMLElement>('.nitor-core')?.style.borderTopWidth).toBe('5px');
+  });
+
+  it('holds the hover glow while `hot` is set, without rebuilding', () => {
+    const el = render(`<nitor-frame no-faults>${FRAME}</nitor-frame>`, 'nitor-frame');
+    const before = tubes(el);
+    el.setAttribute('hot', '');
+    expect(tubes(el)).toEqual(before);
+    for (const t of tubes(el)) expect(t.style.boxShadow).toContain('80px');
+    el.hot = false;
+    expect(el.hasAttribute('hot')).toBe(false);
+    expect(tubes(el)).toEqual(before);
+    for (const t of tubes(el)) expect(t.style.boxShadow).not.toContain('80px');
+  });
+
+  it('starts hot with the attribute, and stays hot through a rebuild', () => {
+    const el = render(`<nitor-frame hot no-faults>${FRAME}</nitor-frame>`, 'nitor-frame');
+    expect(el.hot).toBe(true);
+    for (const t of tubes(el)) expect(t.style.boxShadow).toContain('80px');
+    el.setAttribute('thickness', '5');
+    for (const t of tubes(el)) expect(t.style.boxShadow).toContain('80px');
   });
 
   it('removes its tubes and releases everything when disconnected', () => {

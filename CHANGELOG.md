@@ -4,6 +4,24 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- `glow` option for `neonText` and `neonFrame` (and a `glow` attribute on both elements): scales every glow layer, for a softer or stronger sign. A frame's glow masks grow with it, so a stronger glow is not cut off.
+- `loose` and `looseInterval` options for `neonText` (attributes `loose` and `loose-interval`): letters that fault on their own timer, every 1.5 to 4 s by default, as well as in the page-wide faults.
+- `ignite(steps)` on `neonText` and `<nitor-text>`: a scripted ignition, where each step plays a stutter on chosen letters from a chosen time. A letter holds its last state between steps, and the script always ends with every letter lit.
+- `setFaultInterval(min, max?)`: sets the page-wide interval between idle faults.
+- Colours may be CSS custom properties, such as `var(--tube)`, so themes can change them without script.
+- `setHot(on)` on the `neonFrame` controller, and a `hot` attribute and property on `<nitor-frame>`: holds the hover glow on from a script, for example to mark the section in view on a touch screen. It combines with hover, and changing the attribute doesn't rebuild the frame.
+
+### Changed
+
+- A frame's hover glow ignores touch, since a finger only hovers while pressing. Mouse and pen work as before.
+
+### Fixed
+
+- `<nitor-frame after="id">` no longer stays dark when the page loads scrolled past the element it waits for, or is scrolled past it mid-ignition. That element is paused while off-screen, so the frame stops waiting for it then. The element still ignites once it's back in view.
+- Effects that start watching an element after another effect have their visibility reported at once, rather than only on the next change.
+
 ## [0.1.0] - 2026-12-07
 
 ### Added

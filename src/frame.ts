@@ -29,10 +29,15 @@ export interface NeonFrameOptions {
   traceOnView?: boolean;
   /** With `traceOnView`, wait for this as well, for example another effect's `ignite()`. */
   after?: PromiseLike<unknown>;
-  /** Grow the glow while the pointer is over the frame. Default `true`. */
+  /**
+   * Grow the glow while a mouse or pen is over the frame. Touch doesn't count,
+   * since a finger only "hovers" while pressing. Default `true`.
+   */
   hoverGlow?: boolean;
   /** Let this frame take part in random idle faults. Default `true`. */
   faults?: boolean;
+  /** Scale for the glow around lit tubes and the heading: 0.5 halves every layer. Default 1. */
+  glow?: number;
 }
 
 export interface NeonFrameController {
@@ -44,6 +49,13 @@ export interface NeonFrameController {
   ignite(): Promise<void>;
   /** Flicker one side for about half a second. Picks a random side when `side` is omitted. */
   knock(side?: FrameSide): void;
+  /**
+   * Grow the glow as hover does, from a script: for example to mark the section
+   * in view on a touch screen. A steady change, never a flicker. It shows on lit
+   * sides, and sides that light later come on with it. Combines with hover:
+   * the glow grows while either is on.
+   */
+  setHot(on: boolean): void;
   /** Stop every effect, remove the tubes and all listeners, and restore the element. */
   destroy(): void;
 }
@@ -57,7 +69,7 @@ const GLOW_LAYERS = [4, 12, 26];
 const HOVER_LAYERS = [48, 80];
 const HEADING_LAYERS = [6, 18];
 const VIEW_THRESHOLD = 0.25;
-/** How far past the frame's edge a side's glow may reach before it is masked out. */
+/** How far past the frame's edge a side's glow may reach before it is masked out, at a glow of 1. */
 const MASK_OUT = 120;
 /** How far inside the corner arc a side's inward glow reaches before it fades. */
 const MASK_IN = 40;
@@ -88,6 +100,9 @@ const instances = new WeakMap<Element, NeonFrameController>();
 const shadow = (layers: number[], color: string, inset = false): string =>
   layers.map((size) => `${inset ? 'inset ' : ''}0 0 ${size}px ${color}`).join(', ');
 
+const scaled = (layers: number[], scale: number): number[] =>
+  layers.map((size) => Math.round(size * scale * 100) / 100);
+
 /**
  * The mask for one side's glow. Two conic gradients, centred on the arcs at
  * either end of the side, keep the half of the frame on the side's side of
@@ -95,8 +110,8 @@ const shadow = (layers: number[], color: string, inset = false): string =>
  * the glow out towards the middle of the frame. Their intersection is the
  * side's share of the glow.
  */
-function glowMask(side: FrameSide, radius: number): string {
-  const p = MASK_OUT + radius;
+function glowMask(side: FrameSide, radius: number, out: number): string {
+  const p = out + radius;
   const centre: Record<Corner, string> = {
     tl: `${p}px ${p}px`,
     tr: `calc(100% - ${p}px) ${p}px`,
@@ -108,7 +123,7 @@ function glowMask(side: FrameSide, radius: number): string {
     `conic-gradient(from ${from - FEATHER / 2}deg at ${centre[corner]}, ` +
     `transparent 0deg, #000 ${FEATHER}deg, #000 180deg, transparent ${180 + FEATHER}deg)`;
   const [first, second] = SIDE_CORNERS[side];
-  const depth = MASK_OUT + radius + MASK_IN;
+  const depth = out + radius + MASK_IN;
   return [
     halfTurn(first, CORNER_ANGLE[first]),
     halfTurn(second, CORNER_ANGLE[second] + 180),
@@ -130,15 +145,21 @@ const frameBox = (thickness: number, radius: number): Partial<CSSStyleDeclaratio
  * side's share of the frame, fading softly into the next side's, so one side
  * can be dark while its neighbour is lit.
  */
-function buildGlow(doc: Document, side: FrameSide, thickness: number, radius: number): HTMLElement {
+function buildGlow(
+  doc: Document,
+  side: FrameSide,
+  thickness: number,
+  radius: number,
+  out: number,
+): HTMLElement {
   const glow = doc.createElement('span');
   glow.className = `nitor-tube nitor-tube-${side}`;
   glow.setAttribute('aria-hidden', 'true');
   Object.assign(glow.style, frameBox(thickness, radius), { pointerEvents: 'none' });
   const mask: Record<string, string> = {
-    'mask-image': glowMask(side, radius),
-    'mask-size': `calc(100% + ${MASK_OUT * 2}px) calc(100% + ${MASK_OUT * 2}px)`,
-    'mask-position': `-${MASK_OUT}px -${MASK_OUT}px`,
+    'mask-image': glowMask(side, radius, out),
+    'mask-size': `calc(100% + ${out * 2}px) calc(100% + ${out * 2}px)`,
+    'mask-position': `-${out}px -${out}px`,
     'mask-repeat': 'no-repeat',
     'mask-clip': 'no-clip',
     'mask-composite': 'intersect',
@@ -181,11 +202,14 @@ export function neonFrame(el: HTMLElement, options: NeonFrameOptions = {}): Neon
   const heading = options.heading ?? null;
   const headingColor = options.headingColor ?? '#E4FDFF';
   const headingOffColor = options.headingOffColor ?? '#2C3B55';
+  const scale = Math.max(0, options.glow ?? 1);
+  // A stronger glow reaches further, so the masks must too.
+  const out = Math.ceil(MASK_OUT * Math.max(1, scale));
   // The tube glows outwards and, through inset shadows, inwards.
-  const inner = shadow(GLOW_LAYERS, color, true);
-  const glow = `${shadow(GLOW_LAYERS, color)}, ${inner}`;
-  const hotGlow = `${shadow([...GLOW_LAYERS, ...HOVER_LAYERS], color)}, ${inner}`;
-  const headingGlow = shadow(HEADING_LAYERS, color);
+  const inner = shadow(scaled(GLOW_LAYERS, scale), color, true);
+  const glow = `${shadow(scaled(GLOW_LAYERS, scale), color)}, ${inner}`;
+  const hotGlow = `${shadow(scaled([...GLOW_LAYERS, ...HOVER_LAYERS], scale), color)}, ${inner}`;
+  const headingGlow = shadow(scaled(HEADING_LAYERS, scale), color);
 
   // Markup.
   const doc = el.ownerDocument;
@@ -196,7 +220,7 @@ export function neonFrame(el: HTMLElement, options: NeonFrameOptions = {}): Neon
   if (!position || position === 'static') el.style.position = 'relative';
   el.setAttribute('data-nitor-frame', '');
 
-  const tubes = SIDES.map((side) => buildGlow(doc, side, thickness, radius));
+  const tubes = SIDES.map((side) => buildGlow(doc, side, thickness, radius, out));
   const core = buildCore(doc, thickness, radius);
   el.append(...tubes, core);
 
@@ -236,15 +260,26 @@ export function neonFrame(el: HTMLElement, options: NeonFrameOptions = {}): Neon
     faultMs: FAULT_MS,
   });
 
-  // Hover glow: a steady change in glow size, never a flicker.
-  const setHot = (value: boolean): void => {
+  // Hover glow, and the same glow from setHot(): a steady change in glow size, never a flicker.
+  let hovered = false;
+  let forced = false;
+  const updateHot = (): void => {
+    const value = hovered || forced;
+    if (value === hot) return;
     hot = value;
     tubes.forEach((tube, i) => {
       if (lit[i]) tube.style.boxShadow = hot ? hotGlow : glow;
     });
   };
-  const onEnter = (): void => setHot(true);
-  const onLeave = (): void => setHot(false);
+  const onEnter = (event: Event): void => {
+    if ((event as PointerEvent).pointerType === 'touch') return;
+    hovered = true;
+    updateHot();
+  };
+  const onLeave = (): void => {
+    hovered = false;
+    updateHot();
+  };
   if (options.hoverGlow !== false) {
     el.addEventListener('pointerenter', onEnter);
     el.addEventListener('pointerleave', onLeave);
@@ -293,6 +328,12 @@ export function neonFrame(el: HTMLElement, options: NeonFrameOptions = {}): Neon
     knock(side?: FrameSide) {
       const i = side === undefined ? sign.randomPart() : SIDES.indexOf(side);
       sign.knock(i, KNOCK_MS);
+    },
+
+    setHot(on: boolean) {
+      if (destroyed) return;
+      forced = on;
+      updateHot();
     },
 
     destroy() {
