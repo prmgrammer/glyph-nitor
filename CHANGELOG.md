@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-08
+
 ### Added
 
 - `glow` option for `neonText` and `neonFrame` (and a `glow` attribute on both elements): scales every glow layer, for a softer or stronger sign. A frame's glow masks grow with it, so a stronger glow is not cut off.
@@ -33,5 +35,6 @@ All notable changes to this project are documented here. The format follows [Kee
 - `<nitor-text>` and `<nitor-frame>` custom elements, registered by importing `glyph-nitor/elements`. They map attributes to options, build the effect on connect and remove it on disconnect. `<nitor-text ignite>` ignites on first connect, and `<nitor-frame after="id">` waits for that element to finish.
 - `prefers-reduced-motion: reduce` support: shows the lit state with no flicker, and follows the setting if it changes.
 
-[Unreleased]: https://github.com/prmgrammer/glyph-nitor/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/prmgrammer/glyph-nitor/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/prmgrammer/glyph-nitor/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/prmgrammer/glyph-nitor/releases/tag/v0.1.0
